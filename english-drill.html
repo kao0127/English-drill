@@ -41,6 +41,8 @@ select{width:100%;font:inherit;font-size:1.05rem;color:var(--ink);background:var
 .score{font-size:3rem;font-weight:700;text-align:center;margin:6px 0}
 .center{text-align:center}
 .small{font-size:.85rem;color:var(--sub)}
+details>summary{cursor:pointer;color:var(--accent);font-weight:600;padding:6px 0}
+input[type=range]{width:100%;margin:0 0 12px;accent-color:var(--accent)}
 .hide{display:none}
 </style>
 </head>
@@ -62,7 +64,19 @@ select{width:100%;font:inherit;font-size:1.05rem;color:var(--ink);background:var
     <p class="small" id="count"></p>
     <label for="acc">発音</label>
     <select id="acc"><option value="us">アメリカ</option><option value="uk">イギリス</option></select>
-    <label id="autolbl" style="display:flex;gap:8px;align-items:center;margin:0 0 14px"><input type="checkbox" id="auto" checked>正解を読み上げる</label>
+    <details id="audiobox" style="margin:0 0 14px">
+    <summary>読み上げの設定</summary>
+    <div style="padding-top:12px">
+    <label id="autoqlbl" style="display:flex;gap:8px;align-items:center;margin:0 0 10px"><input type="checkbox" id="autoq" checked>問題文を日本語で読み上げる</label>
+    <label id="autolbl" style="display:flex;gap:8px;align-items:center;margin:0 0 12px"><input type="checkbox" id="auto" checked>正解を読み上げる</label>
+    <div id="ratebox">
+      <label for="rja">日本語の読み上げ速度:<span id="rjav"></span></label>
+      <input type="range" id="rja" min="0.5" max="3" step="0.1" value="2">
+      <label for="ren">英語の読み上げ速度:<span id="renv"></span></label>
+      <input type="range" id="ren" min="0.5" max="2" step="0.1" value="0.9">
+    </div>
+    </div>
+    </details>
     <button class="big" id="start">スタート</button>
   </div>
   <div class="card">
@@ -91,6 +105,7 @@ select{width:100%;font:inherit;font-size:1.05rem;color:var(--ink);background:var
     <div class="meta"><span id="phase"></span><span id="prog"></span></div>
     <div class="bar"><i id="pb" style="width:0"></i></div>
     <div class="q" id="jp"></div>
+    <button type="button" class="ghost hide" id="spq" style="display:block;margin:-8px auto 16px">🔊 問題を聞く</button>
     <div class="inrow"><input type="text" id="ans" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="英語で入力" aria-label="英語で入力"><button type="button" class="ghost" id="mic">🎤 音声</button></div>
     <p class="small" id="micmsg"></p>
     <div id="fb" class="fb hide" role="status"></div>
@@ -300,6 +315,7 @@ function next(){
   $("jp").textContent=S.cur.jp;$("jp").style.fontSize=S.cur.jp.length>18?"1.25rem":"";
   $("ans").value="";$("ans").readOnly=false;
   $("fb").classList.add("hide");$("spk").classList.add("hide");$("ipa").classList.add("hide");try{speechSynthesis.cancel()}catch(_){}
+  if(window.speechSynthesis){$("spq").classList.remove("hide");if($("autoq").checked)setTimeout(()=>{if(S&&!S.answered)speakJa(S.cur.jp)},120)}
   $("go").textContent="答え合わせ";
   $("ans").focus();
 }
@@ -375,17 +391,42 @@ else{
   };
   $("go").addEventListener("click",stopMic);
 }
+/* 読み上げ速度(日本語・英語を別々に調整) */
+const RATE={ja:{key:"td_rja",def:2,el:"rja",lab:"rjav"},en:{key:"td_ren",def:0.9,el:"ren",lab:"renv"}};
+function getRate(k){const r=parseFloat($(RATE[k].el).value);return r>0?r:RATE[k].def}
+Object.keys(RATE).forEach(k=>{
+  const c=RATE[k],el=$(c.el),sv=parseFloat(store(c.key));
+  el.value=(sv>0?sv:c.def);
+  const show=()=>{$(c.lab).textContent=" ×"+parseFloat(el.value).toFixed(1)};show();
+  el.oninput=show;
+  el.onchange=()=>{store(c.key,el.value);show();
+    if(k==="ja")speakJa("こんにちは。今日もがんばりましょう。");else speak("Nice to meet you.")};
+});
 /* 音声出力(Web Speech API) */
 function ansText(){return S.cur.en.split(/\s+[\/／]\s+|\s*[|｜]\s*/).filter(Boolean)}
 function speak(t){
   if(!window.speechSynthesis)return;
-  try{speechSynthesis.cancel();[].concat(t).forEach(x=>{const u=new SpeechSynthesisUtterance(x);u.lang=$("acc").value==="uk"?"en-GB":"en-US";u.rate=0.9;speechSynthesis.speak(u)})}catch(_){}
+  try{speechSynthesis.cancel();[].concat(t).forEach(x=>{const u=new SpeechSynthesisUtterance(x);u.lang=$("acc").value==="uk"?"en-GB":"en-US";u.rate=getRate("en");speechSynthesis.speak(u)})}catch(_){}
+}
+/* 問題文の日本語読み上げ */
+function speakJa(t){
+  if(!window.speechSynthesis)return;
+  try{
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(t);u.lang="ja-JP";u.rate=getRate("ja");
+    const v=speechSynthesis.getVoices().find(x=>/^ja/i.test(x.lang));if(v)u.voice=v;
+    speechSynthesis.speak(u);
+  }catch(_){}
 }
 $("spk").onclick=()=>speak(ansText());
+$("spq").onclick=()=>{if(S&&S.cur)speakJa(S.cur.jp)};
 $("range").onchange=()=>{store("td_range",$("range").value);count()};
 $("m-date").onclick=()=>setMode("date");
 $("m-level").onclick=()=>setMode("level");
-if(!window.speechSynthesis)$("autolbl").classList.add("hide");
+if(!window.speechSynthesis){$("autolbl").classList.add("hide");$("autoqlbl").classList.add("hide");$("ratebox").classList.add("hide");$("audiobox").classList.add("hide")}
+else try{speechSynthesis.getVoices()}catch(_){}
+$("autoq").checked=store("td_ttsq")!=="0";
+$("autoq").onchange=()=>store("td_ttsq",$("autoq").checked?"1":"0");
 $("auto").checked=store("td_tts")!=="0";
 $("auto").onchange=()=>store("td_tts",$("auto").checked?"1":"0");
 if(store("td_acc")==="uk")$("acc").value="uk";
